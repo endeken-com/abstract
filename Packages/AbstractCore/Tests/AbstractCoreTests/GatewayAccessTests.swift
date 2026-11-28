@@ -179,6 +179,9 @@ import Testing
     final class Recorder: Sendable {
         let states = Mutex<[RemoteAccessState]>([])
         let sleeps = Mutex<[TimeInterval]>([])
+        /// A clock that moves only when the client sleeps, so heartbeat
+        /// silence never depends on how fast the machine is.
+        let clock = Mutex(Date(timeIntervalSince1970: 1_800_000_000))
     }
 
     struct Harness: Sendable {
@@ -200,17 +203,20 @@ import Testing
                 recorder.sleeps.withLock { $0.append(seconds) }
                 // Reconnect delays pass at once; a heartbeat-length sleep waits to be cancelled.
                 if seconds >= 3600 { try await Task.sleep(for: .seconds(seconds)) } else { try await Task.sleep(for: .milliseconds(5)) }
-            })
+                recorder.clock.withLock { $0 += seconds }
+            },
+            now: { recorder.clock.withLock { $0 } })
         return Harness(client: client, recorder: recorder, grants: store)
     }
 
-    static func until(_ condition: @escaping @Sendable () async -> Bool) async throws {
+    static func until(_ condition: @escaping @Sendable () async -> Bool,
+                      sourceLocation: SourceLocation = #_sourceLocation) async throws {
         // Generous: CI's small runner can be minutes behind under load.
         for _ in 0..<3000 {
             if await condition() { return }
             try await Task.sleep(for: .milliseconds(10))
         }
-        Issue.record("timed out waiting")
+        Issue.record("timed out waiting", sourceLocation: sourceLocation)
     }
 
     static func hello(_ grants: [(String, Bool)] = []) -> String {
@@ -339,13 +345,14 @@ import Testing
     @Test func sendsHeartbeatsAndDropsASilentSocket() async throws {
         let fixture = try ChatFeedTests.Fixture()
         let socket = FakeSocket()
-        // Beats every 0.05 s of fake time (5 ms real); silence is measured on the real clock.
+        // Beats every 0.05 s on the test's clock (5 ms real): two pings, then three beats of silence close it.
         let h = try Self.harness(FakeSockets([socket]), fixture: fixture, heartbeat: 0.05)
         await h.client.start()
         socket.deliver(Self.hello())
-        try await Self.until { socket.sent.withLock { $0 }.contains("ping") }
         // Nothing heard for three beats: closed, and it goes back to reconnecting.
         try await Self.until { h.recorder.states.withLock { $0 }.contains { if case .waiting = $0 { true } else { false } } }
+        // Two or three, depending on how 3 × 0.05 rounds against 0.15.
+        #expect((2...3).contains(socket.sent.withLock { $0 }.filter { $0 == "ping" }.count))
         await h.client.stop()
     }
 

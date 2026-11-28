@@ -46,6 +46,8 @@ public actor RemoteAccessClient {
     let onState: @Sendable (RemoteAccessState) -> Void
     let onGrants: @Sendable ([RemoteGrant]) -> Void
     let sleep: @Sendable (TimeInterval) async throws -> Void
+    /// What heartbeat silence is measured against; tests pass a clock they move.
+    let now: @Sendable () -> Date
 
     public private(set) var grants: [RemoteGrant]
     private var socket: (any RemoteSocket)?
@@ -60,7 +62,8 @@ public actor RemoteAccessClient {
                 consent: @escaping ConsentHandler,
                 onState: @escaping @Sendable (RemoteAccessState) -> Void = { _ in },
                 onGrants: @escaping @Sendable ([RemoteGrant]) -> Void = { _ in },
-                sleep: @escaping @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) {
+                sleep: @escaping @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) },
+                now: @escaping @Sendable () -> Date = { Date() }) {
         self.gateway = gateway
         self.credential = credential
         self.store = store
@@ -71,6 +74,7 @@ public actor RemoteAccessClient {
         self.onState = onState
         self.onGrants = onGrants
         self.sleep = sleep
+        self.now = now
         grants = store.load()
     }
 
@@ -99,11 +103,11 @@ public actor RemoteAccessClient {
                 let socket = try await sockets.connect(gateway, credential: credential)
                 self.socket = socket
                 attempt = 0
-                lastHeard = Date()
+                lastHeard = now()
                 onState(.connected)
                 let beat = Task { await self.beat(socket) }
                 while let text = try await socket.receive() {
-                    lastHeard = Date()
+                    lastHeard = now()
                     handle(text, on: socket)
                 }
                 beat.cancel()
@@ -132,7 +136,7 @@ public actor RemoteAccessClient {
     private func beat(_ socket: any RemoteSocket) async {
         while !Task.isCancelled {
             do { try await sleep(heartbeat) } catch { return }
-            if Date().timeIntervalSince(lastHeard) > heartbeat * 3 {
+            if now().timeIntervalSince(lastHeard) > heartbeat * 3 {
                 socket.close()
                 return
             }
