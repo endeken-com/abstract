@@ -205,7 +205,8 @@ import Testing
     }
 
     static func until(_ condition: @escaping @Sendable () async -> Bool) async throws {
-        for _ in 0..<400 {
+        // Generous: CI's small runner can be minutes behind under load.
+        for _ in 0..<3000 {
             if await condition() { return }
             try await Task.sleep(for: .milliseconds(10))
         }
@@ -338,17 +339,14 @@ import Testing
     @Test func sendsHeartbeatsAndDropsASilentSocket() async throws {
         let fixture = try ChatFeedTests.Fixture()
         let socket = FakeSocket()
-        let states = Mutex<[RemoteAccessState]>([])
-        let client = RemoteAccessClient(
-            gateway: .production, credential: Self.credential, store: MemoryGrants(),
-            handler: RemoteCallHandler(reader: try fixture.reader(), log: nil), sockets: FakeSockets([socket]), heartbeat: 0.05,
-            consent: { _ in nil }, onState: { s in states.withLock { $0.append(s) } })
-        await client.start()
+        // Beats every 0.05 s of fake time (5 ms real); silence is measured on the real clock.
+        let h = try Self.harness(FakeSockets([socket]), fixture: fixture, heartbeat: 0.05)
+        await h.client.start()
         socket.deliver(Self.hello())
         try await Self.until { socket.sent.withLock { $0 }.contains("ping") }
         // Nothing heard for three beats: closed, and it goes back to reconnecting.
-        try await Self.until { states.withLock { $0 }.contains { if case .waiting = $0 { true } else { false } } }
-        await client.stop()
+        try await Self.until { h.recorder.states.withLock { $0 }.contains { if case .waiting = $0 { true } else { false } } }
+        await h.client.stop()
     }
 
     @Test func asksForAConnectionCode() async throws {
