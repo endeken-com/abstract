@@ -12,6 +12,12 @@ public struct RemoteConsentRequest: Sendable, Hashable {
     public var loopback: Bool
     public var scope: [String]
     public var expiresAt: Date
+
+    public init(id: String, clientName: String, clientDomain: String? = nil, redirectHost: String, loopback: Bool,
+                scope: [String], expiresAt: Date) {
+        self.id = id; self.clientName = clientName; self.clientDomain = clientDomain; self.redirectHost = redirectHost
+        self.loopback = loopback; self.scope = scope; self.expiresAt = expiresAt
+    }
 }
 
 /// What the gateway knows about one of this Mac's grants.
@@ -19,6 +25,9 @@ public struct GatewayGrant: Sendable, Hashable {
     public var id: String
     public var revokedAt: Date?
     public var lastUsedAt: Date?
+    /// The gateway's copy of the grant's projects and health-data redaction.
+    public var projects: RemoteProjects? = nil
+    public var phi: Bool? = nil
 }
 
 /// A frame from the gateway (infra/mcp-gateway/PROTOCOL.md, version 1).
@@ -62,7 +71,10 @@ public enum GatewayProtocol {
         case "hello":
             guard let macId = m["macId"]?.string, let list = m["grants"]?.array else { return nil }
             return .hello(macId: macId, grants: list.compactMap { g in
-                validGrant(g["id"]?.string).map { GatewayGrant(id: $0, revokedAt: date(g["revokedAt"]), lastUsedAt: date(g["lastUsedAt"])) }
+                validGrant(g["id"]?.string).map {
+                    GatewayGrant(id: $0, revokedAt: date(g["revokedAt"]), lastUsedAt: date(g["lastUsedAt"]),
+                                 projects: RemoteProjects(json: g["projects"]), phi: g["phi"]?.bool)
+                }
             })
         case "call":
             guard let id = validId(m["id"]?.string), let grant = validGrant(m["grantId"]?.string),

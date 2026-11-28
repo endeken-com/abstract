@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:test';
 import { describe, expect, it, vi } from 'vitest';
+import { hmac } from '../src/crypto';
 import {
   FakeMac, RESOURCE, authorize, callList, connectedGrant, listTools, mcp, registerClient, registerMac, worker,
 } from './helpers';
@@ -129,6 +130,86 @@ describe('the Mac decides', () => {
     const timeout = await authorize(await registerClient(), () => silent.connectionCode());
     expect(timeout.status).toBe(400);
     expect(timeout.html).toContain('didn&#39;t answer in time');
+  });
+});
+
+describe('connection codes (ABS-220)', () => {
+  const consents = (mac: FakeMac) => mac.received.filter((m) => m.type === 'consent_request');
+
+  it('an expired code is refused, and its Mac is never asked', async () => {
+    const reg = await registerMac();
+    const mac = await FakeMac.connect(reg);
+    // The code's object, as the Mac would have made it, but already past its ten minutes.
+    const code = 'WXYZ-2345';
+    const name = await hmac(env.DEVICE_PEPPER, `code:${code}`);
+    await env.CONNECT_CODE.get(env.CONNECT_CODE.idFromName(name)).put(reg.macId, Date.now() - 1);
+    const outcome = await authorize(await registerClient(), code);
+    expect(outcome.status).toBe(400);
+    expect(outcome.html).toContain('That code is wrong or has expired');
+    expect(consents(mac)).toHaveLength(0);
+  });
+
+  it('a new code voids the previous one', async () => {
+    const reg = await registerMac();
+    const mac = await FakeMac.connect(reg);
+    const first = await mac.connectionCode();
+    const second = await mac.connectionCode();
+    expect(second).not.toBe(first);
+    const client = await registerClient();
+    expect((await authorize(client, first)).status).toBe(400);
+    expect(consents(mac)).toHaveLength(0);
+    expect((await authorize(client, second)).tokens).toBeDefined();
+  });
+
+  it("a code made on one Mac asks only that Mac, and its token reaches only that Mac", async () => {
+    const a = await FakeMac.connect(await registerMac());
+    const b = await FakeMac.connect(await registerMac());
+    const outcome = await authorize(await registerClient(), () => a.connectionCode());
+    expect(consents(a)).toHaveLength(1);
+    expect(consents(b)).toHaveLength(0);
+    const res = await mcp(outcome.tokens!.access_token, listTools);
+    expect((await res.json<any>()).result.from).toBe(a.macId);
+    expect(b.calls()).toHaveLength(0);
+  });
+
+  it('a consent request tells the Mac who is asking and where the tokens go', async () => {
+    const mac = await FakeMac.connect(await registerMac());
+    await authorize(await registerClient('Grok <b>Bot</b>'), () => mac.connectionCode());
+    const [request] = consents(mac);
+    expect(request.client).toEqual({ name: 'Grok <b>Bot</b>', redirectHost: '127.0.0.1', loopback: true });
+    expect(request.scope).toEqual(['chats:read']);
+    expect(request.expiresAt).toBeGreaterThan(Date.now());
+  });
+
+  it('the authorize page escapes the client, runs no script and refuses framing', async () => {
+    const client = await registerClient('<script>alert(1)</script> Bot');
+    const query = new URLSearchParams({
+      response_type: 'code', client_id: client.clientId, redirect_uri: 'http://127.0.0.1:33418/callback', scope: 'chats:read',
+      state: 's', code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM', code_challenge_method: 'S256', resource: RESOURCE,
+    });
+    const page = await worker(`/authorize?${query}`);
+    const html = await page.text();
+    expect(html).not.toContain('<script');
+    expect(html).toContain('&#60;script&#62;alert(1)&#60;/script&#62; Bot');
+    expect(html).toContain('This app named itself, so its name is not verified.');
+    expect(html).toContain('That is an app on this computer.');
+    expect(page.headers.get('Content-Security-Policy')).toContain("default-src 'none'");
+    expect(page.headers.get('Content-Security-Policy')).toContain("frame-ancestors 'none'");
+    expect(page.headers.get('X-Frame-Options')).toBe('DENY');
+  });
+
+  it('an answer after the page stopped waiting records no grant', async () => {
+    const reg = await registerMac();
+    const mac = await FakeMac.connect(reg);
+    mac.consent = () => null;
+    const outcome = await authorize(await registerClient(), () => mac.connectionCode());
+    expect(outcome.html).toContain('didn&#39;t answer in time');
+    const [request] = consents(mac);
+    mac.send({ type: 'consent_response', id: request.id, approve: true, grantId: crypto.randomUUID(), projects: '*', phi: false });
+    mac.send({ type: 'grant_update', id: 'probe', grantId: crypto.randomUUID(), projects: '*', phi: false });
+    await mac.next('error');
+    const tunnel = env.MAC_TUNNEL.get(env.MAC_TUNNEL.idFromName(reg.macId));
+    expect(await tunnel.grants()).toHaveLength(0);
   });
 });
 
