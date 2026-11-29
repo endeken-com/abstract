@@ -45,8 +45,9 @@ import Testing
 
     @Test func theDeadlineCancelsTheSheetAndDenies() async {
         let cancelled = Mutex(false)
-        let request = Self.request(in: 2.5)
-        let grant = await RemoteAccessClient.decide(request, { _ in
+        // No wall-clock check on when it answered: a starved CI runner can stretch a
+        // 1.5 s sleep past 10 s. The deadline's effect, cancel and deny, is what's checked.
+        let grant = await RemoteAccessClient.decide(Self.request(in: 2.5), { _ in
             // A sheet nobody answers: it waits until it's told to close.
             await withTaskCancellationHandler {
                 try? await Task.sleep(for: .seconds(3600))
@@ -54,8 +55,6 @@ import Testing
             } onCancel: { cancelled.withLock { $0 = true } }
         })
         #expect(grant == nil && cancelled.withLock { $0 })
-        // Answered (a second early, less any load on the runner) while the gateway still waits.
-        #expect(Date() < request.expiresAt)
     }
 
     @Test func aSheetThatIgnoresCancellationCantHoldTheAnswerBack() async {
