@@ -8,6 +8,7 @@ import AbstractCore
 struct RemoteAccessSettingsSection: View {
     @Environment(AppModel.self) private var model
     @State private var revoking: RemoteGrant?
+    @State private var editing: RemoteGrant?
 
     var body: some View {
         let access = model.remoteAccess
@@ -26,7 +27,10 @@ struct RemoteAccessSettingsSection: View {
                 }
             } label: {
                 Text("Address for assistants")
-                Text("Add it in the assistant as a remote MCP server. It asks you to approve it here first.")
+                Text("Add it in the assistant as a remote MCP server. Its sign-in page asks for a code from this Mac, then you approve it here.")
+            }
+            if access.enabled {
+                ConnectAssistantRow().id("devices.remoteAccessConnect")
             }
         } header: {
             Text("Remote access")
@@ -48,7 +52,7 @@ struct RemoteAccessSettingsSection: View {
             Section {
                 ForEach(access.grants) { grant in
                     RemoteGrantRow(grant: grant, projects: projectNames(grant.projects),
-                                   onHealth: { access.setHealthRedaction($0, for: grant.id) },
+                                   onChange: { editing = grant },
                                    onRevoke: { revoking = grant })
                 }
                 if access.grants.contains(where: { !$0.isActive }) {
@@ -58,6 +62,7 @@ struct RemoteAccessSettingsSection: View {
                 Text("Assistants with access")
             }
             .id("devices.remoteAccessGrants")
+            .sheet(item: $editing) { RemoteGrantEditor(grant: $0) }
         }
     }
 
@@ -88,7 +93,7 @@ struct RemoteAccessSettingsSection: View {
 private struct RemoteGrantRow: View {
     let grant: RemoteGrant
     let projects: String
-    let onHealth: (Bool) -> Void
+    let onChange: () -> Void
     let onRevoke: () -> Void
 
     var body: some View {
@@ -106,14 +111,11 @@ private struct RemoteGrantRow: View {
                 }
                 Spacer()
                 if grant.isActive {
+                    Button("Change…", action: onChange).buttonStyle(.bt(.secondary, size: .small))
                     Button("Revoke", action: onRevoke).buttonStyle(.bt(.secondary, size: .small))
                 } else {
                     Text("Revoked").font(.btCallout).foregroundStyle(Color.btTextTertiary)
                 }
-            }
-            if grant.isActive {
-                Toggle("Hide health data", isOn: Binding(get: { grant.redactsHealthData }, set: onHealth))
-                    .toggleStyle(.checkbox).font(.btCallout)
             }
         }
         .opacity(grant.isActive ? 1 : 0.6)
@@ -121,6 +123,7 @@ private struct RemoteGrantRow: View {
 
     private var detail: String {
         let added = "Added \(grant.createdAt.formatted(date: .abbreviated, time: .shortened))"
+            + (grant.redactsHealthData ? " · health data hidden" : "")
         guard let used = grant.lastUsedAt else { return added + " · not used yet" }
         return added + " · last read \(used.formatted(.relative(presentation: .named)))"
     }

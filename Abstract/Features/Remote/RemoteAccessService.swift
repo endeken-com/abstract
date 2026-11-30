@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import AbstractCore
 
 /// Remote access (ABS-219): assistants like Grok reach this Mac's chat feed
@@ -27,9 +27,13 @@ final class RemoteAccessService {
     /// The address to give an assistant.
     var mcpURL: String { gateway.base.appendingPathComponent("mcp").absoluteString }
 
-    /// Answers "may this assistant read your chats?". ABS-220 shows the sheet;
-    /// until then nothing is allowed, and demo mode's probe can set one.
-    @ObservationIgnored var consentHandler: (@Sendable (RemoteConsentRequest) async -> RemoteGrant?)?
+    /// The consent sheet on screen (ABS-220): one at a time, since a Mac has
+    /// one live connection code.
+    private(set) var consent: RemoteConsentPrompt?
+    /// The code "Connect an assistant" shows, until it's used or replaced.
+    private(set) var code: RemoteConnectionCode?
+    private(set) var codeError: String?
+    private(set) var isMakingCode = false
 
     @ObservationIgnored private let store: Store
     @ObservationIgnored private let logsURL: URL
@@ -99,10 +103,7 @@ final class RemoteAccessService {
         let client = RemoteAccessClient(
             gateway: gateway, credential: credential, store: grantStore,
             handler: RemoteCallHandler(reader: reader, log: log),
-            consent: { [weak self] request in
-                guard let handler = await self?.consentHandler else { return nil }
-                return await handler(request)
-            },
+            consent: { [weak self] request in await self?.ask(request) },
             onState: { [weak self] state in Task { @MainActor in self?.clientChanged(state) } },
             onGrants: { [weak self] grants in Task { @MainActor in self?.grants = grants } })
         self.client = client
@@ -132,6 +133,8 @@ final class RemoteAccessService {
     private func turnOff() async {
         let client = client
         self.client = nil
+        code = nil
+        consent?.answer(nil)
         await client?.stop()
         revokeAllLocally()
         try? store.setSetting(Self.pendingUnregisterKey, true)
@@ -173,9 +176,12 @@ final class RemoteAccessService {
         Task { await client.revoke(grantId) }
     }
 
-    func setHealthRedaction(_ on: Bool, for grantId: String) {
+    /// A grant's projects and health-data redaction, here at once and at the
+    /// gateway now, or when it's next connected.
+    func update(_ grantId: String, projects: RemoteProjects, redactsHealthData: Bool) {
         guard var grant = grants.first(where: { $0.id == grantId }), grant.isActive else { return }
-        grant.redactsHealthData = on
+        grant.projects = projects
+        grant.redactsHealthData = redactsHealthData
         if let client {
             Task { await client.update(grant) }
         } else {
@@ -194,10 +200,47 @@ final class RemoteAccessService {
         }
     }
 
-    /// For "Connect an assistant" (ABS-220).
-    func connectionCode() async throws -> (code: String, expiresAt: Date) {
-        guard let client else { throw RemoteAccessError.notConnected }
-        return try await client.connectionCode()
+    // MARK: Connecting an assistant (ABS-220)
+
+    /// A new code for "Connect an assistant"; the gateway voids the last one.
+    func makeCode() async {
+        guard !isMakingCode else { return }
+        isMakingCode = true
+        codeError = nil
+        defer { isMakingCode = false }
+        do {
+            guard let client else { throw RemoteAccessError.notConnected }
+            code = try await client.connectionCode()
+        } catch {
+            codeError = error.localizedDescription
+        }
+    }
+
+    /// Shows the consent sheet and waits for Allow or Deny. Closing it
+    /// denies; so does the client cancelling this when the request expires.
+    private func ask(_ request: RemoteConsentRequest) async -> RemoteGrant? {
+        // Someone typed this Mac's code, so it's used up.
+        code = nil
+        guard consent == nil else { return nil }
+        let prompt = RemoteConsentPrompt(request: request)
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                prompt.continuation = continuation
+                prompt.onAnswer = { [weak self] in if self?.consent === prompt { self?.consent = nil } }
+                consent = prompt
+                bringForward()
+            }
+        } onCancel: {
+            Task { @MainActor in prompt.answer(nil) }
+        }
+    }
+
+    /// The sheet hangs off the main window: bring it forward, even from
+    /// behind the browser where the code was typed.
+    private func bringForward() {
+        NSApp.activate()
+        for window in NSApp.windows where window.canBecomeMain { window.makeKeyAndOrderFront(nil) }
+        NSApp.requestUserAttention(.criticalRequest)
     }
 
     // MARK: The credential
@@ -209,5 +252,34 @@ final class RemoteAccessService {
 
     private func writeCredential(_ credential: RemoteCredential?) {
         if let keychainAccount { Keychain.write(keychainAccount, credential?.text) } else { demoCredential = credential?.text }
+    }
+}
+
+/// One consent request on screen, and what the person has picked so far.
+@MainActor @Observable
+final class RemoteConsentPrompt: Identifiable {
+    let request: RemoteConsentRequest
+    var choice = RemoteConsentChoice()
+    var id: String { request.id }
+
+    @ObservationIgnored fileprivate var continuation: CheckedContinuation<RemoteGrant?, Never>?
+    @ObservationIgnored fileprivate var onAnswer: () -> Void = {}
+
+    init(request: RemoteConsentRequest) { self.request = request }
+
+    /// Records the choice as a new grant; does nothing until a project is chosen.
+    func allow() {
+        guard let grant = choice.grant(for: request) else { return }
+        answer(grant)
+    }
+
+    func deny() { answer(nil) }
+
+    /// Once: later answers (a second click, the expiry) do nothing.
+    func answer(_ grant: RemoteGrant?) {
+        guard let continuation else { return }
+        self.continuation = nil
+        onAnswer()
+        continuation.resume(returning: grant)
     }
 }

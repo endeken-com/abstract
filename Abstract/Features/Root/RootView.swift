@@ -105,6 +105,10 @@ struct RootView: View {
         .sheet(item: Binding(get: { model.remote.prompt }, set: { if $0 == nil { model.remote.dismissPrompt() } })) {
             PairingSheet(prompt: $0)
         }
+        // A remote assistant asking to read this Mac (ABS-220): closing the sheet denies it.
+        .sheet(item: Binding(get: { model.remoteAccess.consent }, set: { if $0 == nil { model.remoteAccess.consent?.deny() } })) {
+            RemoteConsentSheet(prompt: $0)
+        }
         // Whether the Revund CLI is here, for the Review pane's button.
         .task { await RevundService.shared.refreshStatus(model.executor) }
     }

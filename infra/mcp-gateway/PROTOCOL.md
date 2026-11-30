@@ -45,7 +45,7 @@ characters of `[A-Za-z0-9_-]`; grant ids are lowercase UUIDs.
 | `hello` | `macId`, `grants[]` | First frame after connecting: every grant the gateway holds for this Mac (`id`, `clientName`, `clientDomain?`, `projects`, `phi`, `createdAt`, `revokedAt?`, `lastUsedAt?`, times in ms). |
 | `call` | `id`, `grantId`, `projects`, `phi`, `body` | One MCP request. `body` is the JSON-RPC text as the client sent it. `projects` is `"*"` or the allowed project ids. Answer with `result` and the same `id`, within 15 s. |
 | `consent_request` | `id`, `expiresAt`, `scope[]`, `client{name, domain?, redirectHost, loopback}` | Someone typed this Mac's connection code. Show the consent sheet; answer with `consent_response` before `expiresAt`. `domain` is set only for a client whose identity is a verified metadata URL; `loopback` means the tokens go to an app on that computer. |
-| `connect_code` | `id`, `code`, `expiresAt` | The answer to `connect_code_request`: an 8-character code (`XXXX-XXXX`), valid 10 minutes, usable once. |
+| `connect_code` | `id`, `code`, `expiresAt` | The answer to `connect_code_request`: an 8-character code (`XXXX-XXXX`), valid 10 minutes, usable once. Making a new one voids the previous one. |
 | `ack` | `id` | `revoke` or `grant_update` done. |
 | `error` | `id?`, `message` | A frame the gateway didn't understand, or a grant it doesn't hold. |
 | `grant_revoked` | `grantId` | The client connected again and its new grant replaced this one. |
@@ -59,6 +59,29 @@ characters of `[A-Za-z0-9_-]`; grant ids are lowercase UUIDs.
 | `connect_code_request` | `id` | Make a connection code for "Connect an assistant". |
 | `revoke` | `id`, `grantId` | Revoke a grant. Calls stop at once, and its access and refresh tokens are revoked. |
 | `grant_update` | `id`, `grantId`, `projects`, `phi` | Change a grant's projects or health-data redaction. |
+
+## Connecting an assistant (ABS-220)
+
+1. The user clicks *Connect an assistant* on the Mac, which sends
+   `connect_code_request` and shows the code it gets back, with its expiry.
+2. The assistant sends the user to `/authorize`, which shows who is asking
+   and where the tokens go, and asks for the code. A wrong, used or expired
+   code shows the page again, and the Mac is never asked.
+3. The code picks the Mac. Its tunnel sends `consent_request`, and the page
+   waits up to `CONSENT_TIMEOUT_MS` (2 minutes).
+4. The Mac shows its consent sheet: the client's name, its verified `domain`
+   or a note that the name is unverified, `redirectHost` with a warning when
+   `loopback`, the scope, the projects ("All projects" or some), and "Hide
+   health data". Allow records the grant on the Mac first, then sends
+   `consent_response` with `approve: true`. Deny, closing the sheet, or
+   reaching `expiresAt` (less a second, for the trip) sends `approve: false`.
+5. The page completes the authorization, or sends the client back with
+   `error=access_denied`. An answer that arrives after the page stopped
+   waiting records nothing, and the Mac drops the grant on its next `hello`.
+
+Editing a grant's projects or health-data redaction sends `grant_update`. On
+every `hello` the Mac compares each grant's `projects` and `phi` with its own
+and sends `grant_update` where they differ, so edits made offline arrive too.
 
 ## What the Mac must check on every `call`
 

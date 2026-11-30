@@ -79,6 +79,7 @@ export class MacTunnel extends DurableObject<Env> {
     if (!this.verify(macId, credentialHash)) return false;
     for (const ws of this.ctx.getWebSockets()) ws.close(4001, 'unregistered');
     await this.revokeLibraryGrants(macId, null);
+    await this.voidCode();
     this.sql.exec('DELETE FROM grants');
     this.sql.exec('DELETE FROM calls');
     this.sql.exec('DELETE FROM mac');
@@ -132,7 +133,10 @@ export class MacTunnel extends DurableObject<Env> {
         const code = connectionCode();
         const expiresAt = Date.now() + CODE_TTL_MS;
         const name = await hmac(this.env.DEVICE_PEPPER, `code:${code}`);
+        // One live code per Mac: asking for a new one voids the last.
+        await this.voidCode();
         await this.env.CONNECT_CODE.get(this.env.CONNECT_CODE.idFromName(name)).put(macId, expiresAt);
+        await this.ctx.storage.put('code', name);
         ws.send(JSON.stringify({ v: PROTOCOL_VERSION, type: 'connect_code', id: message.id, code, expiresAt }));
         return;
       }
@@ -150,6 +154,14 @@ export class MacTunnel extends DurableObject<Env> {
         return;
       }
     }
+  }
+
+  /** The code last made here, if it's still live: used up or expired, `take()` finds nothing to void. */
+  private async voidCode(): Promise<void> {
+    const name = await this.ctx.storage.get<string>('code');
+    if (!name) return;
+    await this.ctx.storage.delete('code');
+    await this.env.CONNECT_CODE.get(this.env.CONNECT_CODE.idFromName(name)).take();
   }
 
   async webSocketClose(ws: WebSocket, code: number): Promise<void> {

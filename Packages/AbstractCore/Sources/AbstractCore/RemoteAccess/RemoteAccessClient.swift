@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Where this Mac keeps its grants: the store's settings in the app, memory in tests.
 public protocol RemoteGrantStore: Sendable {
@@ -169,7 +170,7 @@ public actor RemoteAccessClient {
         case .consentRequest(let request):
             let consent = consent
             Task {
-                if let grant = await consent(request), Date() < request.expiresAt {
+                if let grant = await Self.decide(request, consent), Date() < request.expiresAt {
                     // Recorded here first: the Mac answers only grants it made.
                     self.add(grant)
                     try? await socket.send(GatewayProtocol.approve(id: request.id, grant: grant))
@@ -207,6 +208,11 @@ public actor RemoteAccessClient {
             if let used = server.lastUsedAt, used > (grants[i].lastUsedAt ?? .distantPast) {
                 grants[i].lastUsedAt = used
                 changed = true
+            }
+            // An edit made while offline reaches the gateway now: this Mac's copy wins.
+            if let projects = server.projects, let phi = server.phi,
+               projects != grants[i].projects || phi != grants[i].redactsHealthData {
+                send(GatewayProtocol.update(id: UUID().uuidString, grant: grants[i]), on: socket)
             }
         }
         if changed { persist() }
@@ -259,7 +265,8 @@ public actor RemoteAccessClient {
     }
 
     /// A one-use code for "Connect an assistant" (ABS-220), valid 10 minutes.
-    public func connectionCode(timeout: TimeInterval = 10) async throws -> (code: String, expiresAt: Date) {
+    /// The gateway voids the previous one.
+    public func connectionCode(timeout: TimeInterval = 10) async throws -> RemoteConnectionCode {
         guard let socket else { throw RemoteAccessError.notConnected }
         let id = UUID().uuidString
         let sleep = sleep
@@ -272,7 +279,55 @@ public actor RemoteAccessClient {
             Task { try? await socket.send(GatewayProtocol.connectCodeRequest(id: id)) }
         }
         guard case .connectCode(_, let code, let expiresAt) = reply else { throw RemoteAccessError.malformed }
-        return (code, expiresAt)
+        return RemoteConnectionCode(code: code, expiresAt: expiresAt)
+    }
+
+    /// The person's answer, or nil once the request is about to expire. The
+    /// handler is cancelled then, so the sheet closes, and the gateway hears
+    /// "no" while it's still waiting. A handler that ignores cancellation
+    /// can't hold the answer back.
+    static func decide(_ request: RemoteConsentRequest, _ consent: @escaping ConsentHandler,
+                       margin: TimeInterval = 1) async -> RemoteGrant? {
+        let answer = Answer()
+        return await withCheckedContinuation { continuation in
+            answer.set(continuation)
+            let asking = Task {
+                let grant = await consent(request)
+                answer.resume(grant)
+            }
+            let deadline = request.expiresAt.timeIntervalSinceNow - margin
+            answer.timer(Task {
+                if deadline > 0 { try? await Task.sleep(for: .seconds(deadline)) }
+                guard !Task.isCancelled else { return }
+                asking.cancel()
+                answer.resume(nil)
+            })
+        }
+    }
+
+    /// Resumed once: by the person's answer or by the deadline, whichever comes first.
+    private final class Answer: Sendable {
+        private let state = Mutex<(continuation: CheckedContinuation<RemoteGrant?, Never>?, timer: Task<Void, Never>?)>((nil, nil))
+
+        func set(_ continuation: CheckedContinuation<RemoteGrant?, Never>) { state.withLock { $0.continuation = continuation } }
+
+        func timer(_ task: Task<Void, Never>) {
+            let answered = state.withLock { s in
+                if s.continuation == nil { return true }
+                s.timer = task
+                return false
+            }
+            if answered { task.cancel() }
+        }
+
+        func resume(_ grant: RemoteGrant?) {
+            let (continuation, timer) = state.withLock { s in
+                defer { s = (nil, nil) }
+                return (s.continuation, s.timer)
+            }
+            timer?.cancel()
+            continuation?.resume(returning: grant)
+        }
     }
 
     private func reply(_ id: String, with result: Result<GatewayMessage, any Error>) {
