@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "test": "vitest run",
+    "test:e2e": "node test/e2e-local.mjs",
     "typecheck": "tsc --noEmit",
     "check": "tsc --noEmit && vitest run && wrangler deploy --dry-run --outdir dist"
   },
@@ -14,6 +15,7 @@
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.9.1",
     "@cloudflare/workers-types": "5.20261124.1",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "typescript": "7.0.2",
     "vitest": "5.1.1",
     "wrangler": "4.167.0"
