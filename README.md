@@ -86,6 +86,9 @@ code blocks and health data can be. Reach it from the internet through a tunnel 
 Mac. See [docs/chat-feed-mcp.md](docs/chat-feed-mcp.md) for the token, Cloudflare Tunnel,
 connecting Grok, revoking access and an example call for each tool.
 
+For assistants connecting through the shared remote gateway, see the
+[gateway deployment and revocation runbook](docs/remote-mcp-gateway.md).
+
 ### Demo mode
 
 `Abstract.app/Contents/MacOS/Abstract --demo` seeds throwaway repositories
