@@ -17,7 +17,7 @@ import { uuid } from './secure';
 import { attachmentPayload, pickAttachments, pickPhotos, type PickedAttachment } from './attachments';
 import { chatTimeline, type ChatItem } from './chatTimeline';
 import { sendPhoneDraft, visiblePhoneMessages, type PendingPhoneMessage } from './chatSending';
-import { TranscriptFollow } from './transcriptFollow';
+import { TranscriptFollow, transcriptAnchor, type FollowClock } from './transcriptFollow';
 import { popToRootNatively } from './nativeStack';
 import { composerInputHeights } from './composerLayout';
 import { PullRequestIcon } from './PullRequestIcon';
@@ -338,6 +338,10 @@ function ToolGroupRow({ group, plugins, expandedRows, onToggle }: { group: Trans
 }
 const renderTranscriptItem = (item: ChatItem | TranscriptGroupItem, plugins: InstalledPlugin[], expandedRows: Record<string, boolean>, onToggle: (id: string, defaultExpanded?: boolean) => void) => item.kind === 'group' ? <ToolGroupRow group={item} plugins={plugins} expandedRows={expandedRows} onToggle={onToggle} /> : <TranscriptRow row={item} plugins={plugins} expandedRows={expandedRows} onToggle={onToggle} />;
 const transcriptKey = (row: ChatItem | TranscriptGroupItem) => row.id;
+const followClock: FollowClock = {
+  frame: run => { const id = requestAnimationFrame(run); return () => cancelAnimationFrame(id); },
+  after: (ms, run) => { const id = setTimeout(run, ms); return () => clearTimeout(id); },
+};
 export function ChatWorkspace({ route, navigation }: any) {
   const [, force] = useState(0);
   useEffect(() => remote.subscribe(() => force(x => x + 1)), []);
@@ -365,7 +369,6 @@ export function ChatWorkspace({ route, navigation }: any) {
   const [previewingMarkdown, setPreviewingMarkdown] = useState(false);
   const [composerFocused, setComposerFocused] = useState(false);
   const [atBottom, setAtBottom] = useState(true);
-  const [anchored, setAnchored] = useState(false);
   // FlatList recycles offscreen rows; keep disclosures open across remounts.
   const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
   const [attachments, setAttachments] = useState<PickedAttachment[]>([]);
@@ -376,8 +379,6 @@ export function ChatWorkspace({ route, navigation }: any) {
   const [bottomPanelHeight, setBottomPanelHeight] = useState(180);
   const scroll = useRef<FlatList<ChatItem | TranscriptGroupItem>>(null);
   const follow = useRef(new TranscriptFollow());
-  const followFrames = useRef<Array<number>>([]);
-  const followTimers = useRef<Array<ReturnType<typeof setTimeout>>>([]);
   const mayLoadOlder = useRef(false);
   const lines = mac.lines[id] || [];
   const hasOlder = mac.hasOlder(id);
@@ -424,46 +425,32 @@ export function ChatWorkspace({ route, navigation }: any) {
     mayLoadOlder.current = false;
     follow.current.stopFollowing();
     setAtBottom(false);
-    setAnchored(true);
     mac.loadOlder(id).catch(() => {});
   }, [id]);
-  const cancelFollow = React.useCallback(() => {
-    followFrames.current.forEach(cancelAnimationFrame);
-    followTimers.current.forEach(clearTimeout);
-    followFrames.current = [];
-    followTimers.current = [];
-  }, []);
+  const cancelFollow = React.useCallback(() => follow.current.cancelFollowUps(), []);
   const scheduleFollow = React.useCallback(() => {
-    cancelFollow();
-    if (!follow.current.shouldFollow) return;
-    setAnchored(false);
     // FlatList's scrollToEnd estimates unmeasured rows and skips the padding under the composer; the native one uses the real content size.
-    const reachEnd = () => { if (follow.current.shouldFollow) (scroll.current?.getNativeScrollRef() as ScrollView | null)?.scrollToEnd({ animated: false }); };
-    reachEnd();
-    followFrames.current.push(requestAnimationFrame(reachEnd));
-    followTimers.current.push(setTimeout(reachEnd, 100), setTimeout(reachEnd, 300));
-  }, [cancelFollow]);
+    follow.current.followUp(() => (scroll.current?.getNativeScrollRef() as ScrollView | null)?.scrollToEnd({ animated: false }), followClock);
+  }, []);
   useEffect(() => cancelFollow, [cancelFollow]);
   useEffect(() => { scheduleFollow(); }, [keyboardHeight, bottomPanelHeight, attachments.length, scheduleFollow]);
   const updateScroll = React.useCallback((event: any, ended = false) => {
     const { contentOffset, layoutMeasurement, contentSize } = event.nativeEvent;
     const next = ended
-      ? follow.current.endGesture(contentOffset.y, layoutMeasurement.height, contentSize.height)
+      ? follow.current.endGesture(contentOffset.y, layoutMeasurement.height, contentSize.height, event.nativeEvent.targetContentOffset?.y)
       : follow.current.scroll(contentOffset.y, layoutMeasurement.height, contentSize.height);
     setAtBottom(previous => previous === next ? previous : next);
-    if (ended && next) setAnchored(false);
     if (follow.current.isGestureActive && mayLoadOlder.current && contentOffset.y < 180 && mac.hasOlder(id)) loadEarlier();
   }, [id, loadEarlier]);
   const onTranscriptScroll = React.useCallback((event: any) => {
     updateScroll(event);
   }, [updateScroll]);
   const onTranscriptSize = React.useCallback(() => scheduleFollow(), [scheduleFollow]);
-  const onTranscriptDrag = React.useCallback((event: any) => { cancelFollow(); follow.current.beginGesture(event.nativeEvent.contentOffset.y); if (follow.current.shouldAnchor) setAnchored(true); mayLoadOlder.current = true; }, [cancelFollow]);
+  const onTranscriptDrag = React.useCallback((event: any) => { follow.current.beginGesture(event.nativeEvent.contentOffset.y); mayLoadOlder.current = true; }, []);
   const onInspect = React.useCallback(() => {
     cancelFollow();
     follow.current.inspect();
     setAtBottom(false);
-    setAnchored(false);
   }, [cancelFollow]);
   const toggleTranscriptRow = React.useCallback((rowId: string, defaultExpanded = false) => {
     onInspect();
@@ -687,14 +674,11 @@ export function ChatWorkspace({ route, navigation }: any) {
   const jumpToLatest = () => {
     follow.current.jump();
     setAtBottom(true);
-    setAnchored(false);
     scheduleFollow();
   };
-  // Native visible-row preservation helps with older rows, but resizing an open
-  // tool preview can make its anchor pull the transcript upward.
   return <SafeAreaView edges={['left', 'right']} style={s.root}>
     {pauseRow && <View style={s.pauseBanner}><Glyph name="pause.circle.fill" size={16} color={palette.warning} /><Text style={s.pauseBannerText}>{pauseRow.text}</Text><Pressable accessibilityRole="button" accessibilityLabel={pauseRow.button} accessibilityState={{ disabled: !pauseRow.canAct }} disabled={!pauseRow.canAct} onPress={() => mac.request(pauseRow.request.name, pauseRow.request.args).catch(error => Alert.alert('Abstract', String(error.message || error)))} style={[s.pauseBannerButton, !pauseRow.canAct && { opacity: 0.45 }]}><Text style={s.pauseBannerButtonText}>{pauseRow.button}</Text></Pressable></View>}
-    <SwipeForward onSwipe={() => navigation.navigate('Review', { hostId, sessionId: id })} onBack={() => navigation.goBack()}><BlurTargetView ref={blurTarget} style={{ flex: 1 }}><FlatList ref={scroll} style={s.transcript} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[s.transcriptContent, { paddingBottom: bottomPanelHeight + keyboardOffset + 20 }]} data={transcriptRows} keyExtractor={transcriptKey} renderItem={({ item }) => renderTranscriptItem(item, mac.snapshot?.plugins || [], expandedRows, toggleTranscriptRow)} initialNumToRender={14} maxToRenderPerBatch={12} windowSize={7} updateCellsBatchingPeriod={30} maintainVisibleContentPosition={anchored ? { minIndexForVisible: 1 } : undefined} ListHeaderComponent={hasOlder || loadingHistory ? <Pressable accessibilityRole="button" accessibilityLabel="Load older messages" disabled={loadingHistory} onPress={loadEarlier} style={{ alignItems: 'center', paddingVertical: 10 }}>{loadingHistory ? <ActivityIndicator size="small" color={muted} /> : <Text style={s.thinkingLabel}>Load older messages</Text>}</Pressable> : null} ListFooterComponent={transcriptFooter} onContentSizeChange={onTranscriptSize} onLayout={scheduleFollow} onScroll={onTranscriptScroll} onScrollBeginDrag={onTranscriptDrag} onScrollEndDrag={event => updateScroll(event, true)} onMomentumScrollBegin={event => { follow.current.beginGesture(event.nativeEvent.contentOffset.y); if (follow.current.shouldAnchor) setAnchored(true); }} onMomentumScrollEnd={event => updateScroll(event, true)} scrollEventThrottle={16} keyboardShouldPersistTaps="handled" />{!atBottom && <Pressable accessibilityLabel="Jump to latest" style={[s.jump, { bottom: bottomPanelHeight + keyboardOffset + 12 }]} onPress={jumpToLatest}><Glyph name="arrow.down" size={14} color={ink} /></Pressable>}</BlurTargetView></SwipeForward>
+    <SwipeForward onSwipe={() => navigation.navigate('Review', { hostId, sessionId: id })} onBack={() => navigation.goBack()}><BlurTargetView ref={blurTarget} style={{ flex: 1 }}><FlatList ref={scroll} style={s.transcript} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[s.transcriptContent, { paddingBottom: bottomPanelHeight + keyboardOffset + 20 }]} data={transcriptRows} keyExtractor={transcriptKey} renderItem={({ item }) => renderTranscriptItem(item, mac.snapshot?.plugins || [], expandedRows, toggleTranscriptRow)} initialNumToRender={14} maxToRenderPerBatch={12} windowSize={7} updateCellsBatchingPeriod={30} maintainVisibleContentPosition={transcriptAnchor} ListHeaderComponent={hasOlder || loadingHistory ? <Pressable accessibilityRole="button" accessibilityLabel="Load older messages" disabled={loadingHistory} onPress={loadEarlier} style={{ alignItems: 'center', paddingVertical: 10 }}>{loadingHistory ? <ActivityIndicator size="small" color={muted} /> : <Text style={s.thinkingLabel}>Load older messages</Text>}</Pressable> : null} ListFooterComponent={transcriptFooter} onContentSizeChange={onTranscriptSize} onLayout={scheduleFollow} onScroll={onTranscriptScroll} onScrollBeginDrag={onTranscriptDrag} onScrollEndDrag={event => updateScroll(event, true)} onMomentumScrollBegin={() => follow.current.beginMomentum()} onMomentumScrollEnd={event => updateScroll(event, true)} scrollEventThrottle={16} keyboardShouldPersistTaps="handled" />{!atBottom && <Pressable accessibilityLabel="Jump to latest" style={[s.jump, { bottom: bottomPanelHeight + keyboardOffset + 12 }]} onPress={jumpToLatest}><Glyph name="arrow.down" size={14} color={ink} /></Pressable>}</BlurTargetView></SwipeForward>
     <ProgressiveBlur edge="bottom" blurTarget={blurTarget} style={[s.bottomBlur, { bottom: keyboardOffset, height: bottomPanelHeight + 24 }]} />
     <View style={[s.bottomPanel, { bottom: keyboardOffset }]} onLayout={event => {
       const measuredHeight = event?.nativeEvent?.layout?.height;
