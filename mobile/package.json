@@ -9,6 +9,7 @@
     "ios:release": "expo run:ios --configuration Release",
     "android": "expo run:android",
     "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.js",
     "doctor": "npx expo-doctor",
     "terminal:assets": "node scripts/build-terminal-assets.mjs",
     "prebuild": "expo prebuild",

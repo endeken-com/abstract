@@ -167,20 +167,20 @@ const symbols: Record<string, string> = {
   webfetch: 'globe', web_fetch: 'globe', websearch: 'globe', web_search: 'globe',
   todowrite: 'checklist', todolist: 'checklist', todo_list: 'checklist',
   exitplanmode: 'list.bullet.clipboard', task: 'person.2', agent: 'person.2',
-  skill: 'book.closed', askuserquestion: 'questionmark.bubble'
+  skill: 'book.closed', askuserquestion: 'questionmark.bubble', request_user_input: 'questionmark.bubble'
 };
 const done: Record<string, string> = {
   read: 'Read', read_file: 'Read', notebookread: 'Read', write: 'Created', write_file: 'Created', write_to_file: 'Created', edit: 'Edited', edit_file: 'Edited', multiedit: 'Edited', notebookedit: 'Edited', applypatch: 'Edited', apply_patch: 'Edited', file_change: 'Edited', patch_apply: 'Edited',
   bash: 'Ran', shell: 'Ran', command_execution: 'Ran', run_command: 'Ran', bashoutput: 'Checked output', js: 'Ran', js_reset: 'Reset',
   grep: 'Searched', search: 'Searched', glob: 'Listed', ls: 'Listed', toolsearch: 'Looked up tools',
   webfetch: 'Fetched', web_fetch: 'Fetched', websearch: 'Searched the web', web_search: 'Searched the web',
-  task: 'Delegated', agent: 'Delegated', todowrite: 'Updated plan', todolist: 'Updated plan', todo_list: 'Updated plan', exitplanmode: 'Proposed a plan', skill: 'Used skill', askuserquestion: 'Asked'
+  task: 'Delegated', agent: 'Delegated', todowrite: 'Updated plan', todolist: 'Updated plan', todo_list: 'Updated plan', exitplanmode: 'Proposed a plan', skill: 'Used skill', askuserquestion: 'Asked', request_user_input: 'Asked'
 };
 const active: Record<string, string> = {
   read: 'Reading', read_file: 'Reading', notebookread: 'Reading', write: 'Creating', write_file: 'Creating', write_to_file: 'Creating', edit: 'Editing', edit_file: 'Editing', multiedit: 'Editing', notebookedit: 'Editing', applypatch: 'Editing', apply_patch: 'Editing', patch_apply: 'Editing', file_change: 'Editing',
   bash: 'Running', shell: 'Running', command_execution: 'Running', run_command: 'Running', js: 'Running', js_reset: 'Resetting',
   grep: 'Searching', search: 'Searching', glob: 'Listing', ls: 'Listing', toolsearch: 'Searching', webfetch: 'Fetching', web_fetch: 'Fetching', websearch: 'Searching', web_search: 'Searching',
-  task: 'Delegating', agent: 'Delegating', todowrite: 'Updating plan', todolist: 'Updating plan', todo_list: 'Updating plan', skill: 'Using skill', askuserquestion: 'Asking'
+  task: 'Delegating', agent: 'Delegating', todowrite: 'Updating plan', todolist: 'Updating plan', todo_list: 'Updating plan', skill: 'Using skill', askuserquestion: 'Asking', request_user_input: 'Asking'
 };
 
 /** Abstract's own code-history tools under any agent's spelling, mirroring `CodeHistory.tool(inStreamName:)` on the Mac: the bare name, `mcp__abstract-code-history__code_history`, or OpenCode's `abstract-code-history_code_history`. */
@@ -256,6 +256,11 @@ export function toolTarget(name: string, input: any): { text: string; path?: str
     return { text, path };
   }
   if (key === 'file_change' && input?.changes?.length) return { text: `${input.changes.length} files` };
+  // As on the Mac: a set of questions says how many.
+  if ((key === 'askuserquestion' || key === 'request_user_input') && Array.isArray(input?.questions)) {
+    const count = input.questions.filter((q: any) => typeof q?.question === 'string' && q.question).length;
+    return { text: count > 1 ? `${count} questions` : '' };
+  }
   for (const field of ['description', 'pattern', 'query', 'url', 'skill']) {
     if (typeof input?.[field] === 'string') return { text: input[field] };
   }
