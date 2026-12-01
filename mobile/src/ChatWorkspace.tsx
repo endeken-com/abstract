@@ -719,7 +719,7 @@ export function ChatWorkspace({ route, navigation }: any) {
     {menu === 'manage' && <View style={s.menu}><TextInput style={s.menuInput} value={rename} onChangeText={setRename} placeholder="Rename chat" placeholderTextColor={tertiary} /><Chip label="Rename" onPress={() => { if (rename.trim()) act('rename', { name: rename.trim() }); setMenu(null); }} /><Chip icon="close" onPress={() => setMenu(null)} label="Close" /></View>}
     {issueLinks.sheet}
     {question && <QuestionSheet key={question.requestId} request={question} agent={providerLabel} online={online} collapsed={questionCollapsed}
-      maxHeight={Math.max(240, Math.min(windowHeight * 0.65, windowHeight - keyboardOffset - safeArea.top - 96))} bottomPadding={keyboardHeight ? 10 : safeArea.bottom + 10}
+      maxHeight={Math.max(240, Math.min(windowHeight * 0.65, windowHeight - keyboardOffset - safeArea.top - 96))} bottomPadding={keyboardHeight ? 10 : safeArea.bottom + 10} largeText={fontScale > 1.3}
       reduceMotion={reduceMotion} onCollapse={() => setCollapsedQuestion(question.requestId)} onExpand={() => setCollapsedQuestion(null)}
       onSend={answers => { answeredHere.current.add(question.requestId); return mac.request('answerQuestion', { sessionId: id, requestId: question.requestId, answers }).catch(error => { answeredHere.current.delete(question.requestId); throw error; }); }}
       onSkipAll={() => { answeredHere.current.add(question.requestId); return mac.request('answer', { sessionId: id, requestId: question.requestId, allow: false }).catch(error => { answeredHere.current.delete(question.requestId); throw error; }); }} />}

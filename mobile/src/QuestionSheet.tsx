@@ -31,6 +31,8 @@ export type QuestionSheetBodyProps = {
   otherOpen: boolean;
   maxHeight: number;
   bottomPadding: number;
+  /** At large text sizes the question scrolls with its options, so they stay reachable. */
+  questionScrolls?: boolean;
   onPick: (label: string) => void;
   onOpenOther: () => void;
   onType: (text: string) => void;
@@ -58,11 +60,12 @@ export function QuestionSheetBody(p: QuestionSheetBodyProps) {
     : action.kind === 'send' && !p.online ? { text: "Your Mac is offline. Answers send when it's back.", tone: 'offline' as const }
     : action.reason ? { text: action.reason, tone: 'hint' as const } : null;
   const showOther = p.otherOpen || !!typed;
+  const question = <Text selectable accessibilityRole="header" style={q$.question}>{q.question}</Text>;
   return <View onAccessibilityEscape={p.onCollapse} style={[q$.sheet, { maxHeight: p.maxHeight, paddingBottom: p.bottomPadding }]}>
     <View {...(p.dragHandlers || {})} style={q$.top}>
       <View style={q$.grabberTarget} accessible accessibilityRole="button" accessibilityLabel="Put the questions away" accessibilityHint="Nothing is skipped; answer them from the bar above the reply box" onAccessibilityTap={p.onCollapse}><View style={q$.grabber} /></View>
       <View style={q$.header}>
-        <Text numberOfLines={1} maxFontSizeMultiplier={1.6} style={q$.caps}>{q.header ? q.header.toUpperCase() : ''}</Text>
+        <Text numberOfLines={1} maxFontSizeMultiplier={1.4} style={q$.caps}>{q.header ? q.header.toUpperCase() : ''}</Text>
         {count > 1 && <View style={q$.stepper}>
           <Pressable accessibilityRole="button" accessibilityLabel="Previous question" accessibilityState={{ disabled: p.state.index === 0 }} disabled={p.state.index === 0} onPress={() => p.onGo(p.state.index - 1)} hitSlop={4} style={({ pressed }) => [q$.iconButton, p.state.index === 0 && q$.dim, pressed && q$.pressed]}><Glyph name="chevron.left" size={13} color={palette.textSecondary} /></Pressable>
           <Text maxFontSizeMultiplier={1.4} accessibilityLabel={`Question ${p.state.index + 1} of ${count}`} style={q$.count}>{p.state.index + 1} of {count}</Text>
@@ -70,9 +73,10 @@ export function QuestionSheetBody(p: QuestionSheetBodyProps) {
         </View>}
         <Pressable accessibilityRole="button" accessibilityLabel={count > 1 ? 'Skip all questions' : 'Skip the question'} accessibilityHint="The agent carries on without your answers" disabled={p.sending} onPress={p.onSkipAll} hitSlop={4} style={({ pressed }) => [q$.iconButton, pressed && q$.pressed]}><Glyph name="xmark" size={14} color={palette.textSecondary} /></Pressable>
       </View>
-      <Text selectable accessibilityRole="header" style={q$.question}>{q.question}</Text>
+      {!p.questionScrolls && question}
     </View>
-    <ScrollView ref={p.scrollRef} style={q$.options} contentContainerStyle={q$.optionsContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+    <ScrollView ref={p.scrollRef} style={q$.options} contentContainerStyle={q$.optionsContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={!!p.questionScrolls}>
+      {p.questionScrolls && <View style={q$.scrolledQuestion}>{question}</View>}
       {q.options.map((option, i) => {
         const selected = chosen.includes(option.label);
         return <View key={option.label}>
@@ -112,7 +116,7 @@ export function QuestionSheetBody(p: QuestionSheetBodyProps) {
       <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !canAct, busy: p.sending }} disabled={!canAct} onPress={p.onAction}
         style={({ pressed }) => [q$.primary, !canAct && q$.primaryDisabled, pressed && q$.pressed]}>
         {p.sending && <BrandLoadingIndicator size={14} color={palette.textSecondary} decorative />}
-        <Text maxFontSizeMultiplier={1.6} style={[q$.primaryLabel, !canAct && q$.primaryLabelDisabled]}>{label}</Text>
+        <Text maxFontSizeMultiplier={1.4} style={[q$.primaryLabel, !canAct && q$.primaryLabelDisabled]}>{label}</Text>
       </Pressable>
     </View>
   </View>;
@@ -124,7 +128,7 @@ export function QuestionBar({ agent, count, onExpand }: { agent: string; count: 
   return <Pressable accessibilityRole="button" accessibilityLabel={`${line}. Answer`} accessibilityHint="Opens the questions" onPress={() => { Haptics.selectionAsync().catch(() => {}); onExpand(); }}
     style={({ pressed }) => [q$.bar, pressed && q$.pressed]}>
     <Glyph name="questionmark.bubble" size={15} color={palette.text} />
-    <Text numberOfLines={1} style={q$.barText}>{line}</Text>
+    <Text numberOfLines={3} style={q$.barText}>{line}</Text>
     <Text maxFontSizeMultiplier={1.4} style={q$.barAction}>Answer</Text>
     <Glyph name="chevron.up" size={11} color={palette.text} />
   </Pressable>;
@@ -150,6 +154,7 @@ export type QuestionSheetProps = {
   collapsed: boolean;
   maxHeight: number;
   bottomPadding: number;
+  largeText?: boolean;
   reduceMotion: boolean;
   onCollapse: () => void;
   onExpand: () => void;
@@ -256,7 +261,7 @@ export function QuestionSheet(props: QuestionSheetProps) {
   const q = questions[state.index];
   return <Animated.View style={{ opacity, transform: [{ translateY: travel }] }}>
     <QuestionSheetBody questions={questions} state={state} toolName={request.toolName} online={props.online} sending={sending} error={error}
-      otherOpen={!!(q && otherOpen[q.question])} maxHeight={props.maxHeight} bottomPadding={props.bottomPadding}
+      otherOpen={!!(q && otherOpen[q.question])} maxHeight={props.maxHeight} bottomPadding={props.bottomPadding} questionScrolls={props.largeText}
       onPick={pick} onOpenOther={() => { Haptics.selectionAsync().catch(() => {}); if (q) setOtherOpen(open => ({ ...open, [q.question]: true })); }}
       onType={text => update(typeOther(questions, state, text, request.toolName))} onGo={go} onSkipAll={skipAll} onAction={action}
       onCollapse={collapse} dragHandlers={drag.panHandlers} scrollRef={scroll} onOtherFocus={() => setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 250)} />
@@ -278,7 +283,9 @@ export const questionStyles = themedStyles(() => StyleSheet.create({
   iconButton: { width: 36, height: 44, alignItems: 'center', justifyContent: 'center' },
   dim: { opacity: 0.35 },
   pressed: { opacity: 0.6 },
-  options: { flexGrow: 0, flexShrink: 1 },
+  // The footer's line and button never squeeze the options out of view.
+  options: { flexGrow: 0, flexShrink: 1, minHeight: 120 },
+  scrolledQuestion: { paddingHorizontal: 8, paddingBottom: 4 },
   optionsContent: { paddingHorizontal: 6, paddingBottom: 4, gap: 2 },
   row: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 10, paddingVertical: 10, borderRadius: 12 },
   rowSelected: { backgroundColor: palette.selection },

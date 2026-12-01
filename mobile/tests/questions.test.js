@@ -253,3 +253,9 @@ test('the Asked row lists each question with its answer once settled', () => {
   assert.deepEqual(texts.slice(0, 2), ['Which settings should sync?', 'Theme']);
   assert.ok(all(QuestionReadBack({ input, result: '', settled: true }), n => n.type === 'Text').map(textOf).includes('Skipped'));
 });
+
+test('at large text the question scrolls with its options; otherwise it stays in the fixed header', () => {
+  const inScroll = tree => all(all(tree, n => n.type === 'ScrollView')[0], n => n.props.accessibilityRole === 'header').length;
+  assert.equal(inScroll(body()), 0);
+  assert.equal(inScroll(body({ questionScrolls: true })), 1);
+});
