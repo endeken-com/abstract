@@ -62,10 +62,7 @@ export function QuestionSheetBody(p: QuestionSheetBodyProps) {
     <View {...(p.dragHandlers || {})} style={q$.top}>
       <View style={q$.grabberTarget} accessible accessibilityRole="button" accessibilityLabel="Put the questions away" accessibilityHint="Nothing is skipped; answer them from the bar above the reply box" onAccessibilityTap={p.onCollapse}><View style={q$.grabber} /></View>
       <View style={q$.header}>
-        <View style={q$.titles}>
-          {!!q.header && <Text maxFontSizeMultiplier={1.6} style={q$.caps}>{q.header.toUpperCase()}</Text>}
-          <Text selectable accessibilityRole="header" style={q$.question}>{q.question}</Text>
-        </View>
+        <Text numberOfLines={1} maxFontSizeMultiplier={1.6} style={q$.caps}>{q.header ? q.header.toUpperCase() : ''}</Text>
         {count > 1 && <View style={q$.stepper}>
           <Pressable accessibilityRole="button" accessibilityLabel="Previous question" accessibilityState={{ disabled: p.state.index === 0 }} disabled={p.state.index === 0} onPress={() => p.onGo(p.state.index - 1)} hitSlop={4} style={({ pressed }) => [q$.iconButton, p.state.index === 0 && q$.dim, pressed && q$.pressed]}><Glyph name="chevron.left" size={13} color={palette.textSecondary} /></Pressable>
           <Text maxFontSizeMultiplier={1.4} accessibilityLabel={`Question ${p.state.index + 1} of ${count}`} style={q$.count}>{p.state.index + 1} of {count}</Text>
@@ -73,6 +70,7 @@ export function QuestionSheetBody(p: QuestionSheetBodyProps) {
         </View>}
         <Pressable accessibilityRole="button" accessibilityLabel={count > 1 ? 'Skip all questions' : 'Skip the question'} accessibilityHint="The agent carries on without your answers" disabled={p.sending} onPress={p.onSkipAll} hitSlop={4} style={({ pressed }) => [q$.iconButton, pressed && q$.pressed]}><Glyph name="xmark" size={14} color={palette.textSecondary} /></Pressable>
       </View>
+      <Text selectable accessibilityRole="header" style={q$.question}>{q.question}</Text>
     </View>
     <ScrollView ref={p.scrollRef} style={q$.options} contentContainerStyle={q$.optionsContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
       {q.options.map((option, i) => {
@@ -271,13 +269,13 @@ export const questionStyles = themedStyles(() => StyleSheet.create({
   top: { paddingHorizontal: 14, paddingBottom: 6 },
   grabberTarget: { alignSelf: 'center', paddingHorizontal: 20, paddingTop: 7, paddingBottom: 8 },
   grabber: { width: 36, height: 5, borderRadius: 2.5, backgroundColor: palette.borderStrong },
-  header: { flexDirection: 'row', alignItems: 'flex-start', gap: 2 },
-  titles: { flex: 1, minWidth: 0, gap: 3, paddingTop: 2, paddingRight: 6 },
-  caps: { color: palette.textTertiary, fontFamily: 'Inter', fontSize: 11, fontWeight: '600', letterSpacing: 0.6 },
-  question: { color: palette.text, fontFamily: 'Inter', fontSize: 17, lineHeight: 23, fontWeight: '500' },
+  // The caps header shares a line with the stepper and ✕, so the question gets the full width.
+  header: { flexDirection: 'row', alignItems: 'center', minHeight: 36, marginTop: -6, marginRight: -8 },
+  caps: { flex: 1, minWidth: 0, color: palette.textTertiary, fontFamily: 'Inter', fontSize: 11, fontWeight: '600', letterSpacing: 0.6 },
+  question: { color: palette.text, fontFamily: 'Inter', fontSize: 17, lineHeight: 23, fontWeight: '500', paddingRight: 4, paddingBottom: 4 },
   stepper: { flexDirection: 'row', alignItems: 'center' },
   count: { color: palette.textTertiary, fontFamily: 'Inter', fontSize: 12, fontVariant: ['tabular-nums'], minWidth: 34, textAlign: 'center' },
-  iconButton: { width: 36, height: 44, alignItems: 'center', justifyContent: 'center', marginTop: -10 },
+  iconButton: { width: 36, height: 44, alignItems: 'center', justifyContent: 'center' },
   dim: { opacity: 0.35 },
   pressed: { opacity: 0.6 },
   options: { flexGrow: 0, flexShrink: 1 },

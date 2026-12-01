@@ -413,7 +413,8 @@ export function ChatWorkspace({ route, navigation }: any) {
       && !answeredHere.current.has(previous.request.requestId) && mac.status === 'online') {
       setQuestionGone({ chatId: id, input: previous.request.input });
     }
-    if (question) setQuestionGone(gone => gone && gone.chatId === id && sameQuestions(gone.input, question.input) ? null : gone);
+    // A new question brings the sheet back, which says enough.
+    if (question) setQuestionGone(null);
     shownQuestion.current = question ? { chatId: id, request: question } : mac.status === 'online' || previous?.chatId !== id ? null : previous;
   }, [id, question?.requestId, mac.status]);
   const questionGoneLine = questionGone && questionGone.chatId === id ? resolvedElsewhereLine(chat?.status,
