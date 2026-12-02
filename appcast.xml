@@ -5,10 +5,10 @@
     <link>https://endeken-com.github.io/abstract/appcast.xml</link>
     <language>en</language>
     <item>
-      <title>Abstract 0.13.0-nightly.104</title>
-      <pubDate>Mon, 30 Nov 2026 18:10:55 GMT</pubDate>
-      <sparkle:version>0.13.0.104</sparkle:version>
-      <sparkle:shortVersionString>0.13.0-nightly.104</sparkle:shortVersionString>
+      <title>Abstract 0.13.0-nightly.105</title>
+      <pubDate>Wed, 02 Dec 2026 00:51:49 GMT</pubDate>
+      <sparkle:version>0.13.0.105</sparkle:version>
+      <sparkle:shortVersionString>0.13.0-nightly.105</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
       <sparkle:channel>nightly</sparkle:channel>
       <sparkle:fullReleaseNotesLink>https://github.com/endeken-com/abstract/releases/tag/nightly</sparkle:fullReleaseNotesLink>
@@ -44,9 +44,10 @@
 &lt;ul dir="auto"&gt;
 &lt;li&gt;Spike: ABEL, an optional voice assistant that floats over the Mac, hears and speaks on-device, and controls Abstract and other apps without a model API by &lt;a class="user-mention notranslate" data-hovercard-type="user" data-hovercard-url="/users/wesguirra/hovercard" data-octo-click="hovercard-link-click" data-octo-dimensions="link_type:self" href="https://github.com/wesguirra"&gt;@wesguirra&lt;/a&gt; in &lt;a class="issue-link js-issue-link" data-error-text="Failed to load title" data-id="6437413852" data-permission-text="Title is private" data-url="https://github.com/endeken-com/abstract/issues/219" data-hovercard-type="pull_request" data-hovercard-url="/endeken-com/abstract/pull/219/hovercard" href="https://github.com/endeken-com/abstract/pull/219"&gt;#219&lt;/a&gt;&lt;/li&gt;
 &lt;li&gt;The MCP gateway at mcp.useabstract.app routes each assistant's token to its own Mac's chat feed by &lt;a class="user-mention notranslate" data-hovercard-type="user" data-hovercard-url="/users/wesguirra/hovercard" data-octo-click="hovercard-link-click" data-octo-dimensions="link_type:self" href="https://github.com/wesguirra"&gt;@wesguirra&lt;/a&gt; in &lt;a class="issue-link js-issue-link" data-error-text="Failed to load title" data-id="6581794532" data-permission-text="Title is private" data-url="https://github.com/endeken-com/abstract/issues/237" data-hovercard-type="pull_request" data-hovercard-url="/endeken-com/abstract/pull/237/hovercard" href="https://github.com/endeken-com/abstract/pull/237"&gt;#237&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;The remote MCP gateway has deployment guidance and an end-to-end test by &lt;a class="user-mention notranslate" data-hovercard-type="user" data-hovercard-url="/users/wesguirra/hovercard" data-octo-click="hovercard-link-click" data-octo-dimensions="link_type:self" href="https://github.com/wesguirra"&gt;@wesguirra&lt;/a&gt; in &lt;a class="issue-link js-issue-link" data-error-text="Failed to load title" data-id="6695984330" data-permission-text="Title is private" data-url="https://github.com/endeken-com/abstract/issues/240" data-hovercard-type="pull_request" data-hovercard-url="/endeken-com/abstract/pull/240/hovercard" href="https://github.com/endeken-com/abstract/pull/240"&gt;#240&lt;/a&gt;&lt;/li&gt;
 &lt;/ul&gt;
-&lt;p dir="auto"&gt;&lt;strong&gt;Full Changelog&lt;/strong&gt;: &lt;a class="commit-link" href="https://github.com/endeken-com/abstract/compare/v0.12.0...39899426e43e0bff251f81b6fb3d4fa79b902aeb"&gt;&lt;tt&gt;v0.12.0...3989942&lt;/tt&gt;&lt;/a&gt;&lt;/p&gt;</description>
-      <enclosure url="https://github.com/endeken-com/abstract/releases/download/nightly/Abstract-0.13.0-nightly.104.dmg" length="40564289" type="application/octet-stream" sparkle:edSignature="em1OHYYyWrnKLJgK7byQ4HJkFE3tZ3EYfZyzvPaKJGJEK0FKUBhDq10iyUmeUAGbCLj79QP7lVGttlVKVMOtDA==" />
+&lt;p dir="auto"&gt;&lt;strong&gt;Full Changelog&lt;/strong&gt;: &lt;a class="commit-link" href="https://github.com/endeken-com/abstract/compare/v0.12.0...5aba7822d53cac62b6826bca82c7167f7803ff68"&gt;&lt;tt&gt;v0.12.0...5aba782&lt;/tt&gt;&lt;/a&gt;&lt;/p&gt;</description>
+      <enclosure url="https://github.com/endeken-com/abstract/releases/download/nightly/Abstract-0.13.0-nightly.105.dmg" length="40564216" type="application/octet-stream" sparkle:edSignature="eWZvY7UDV39KL1eyGTiYxJeZLsh/RCImZtGdhAQuXG3JwibvociMZKNJ6800pgxkKveL/11LKsEdlGMHLYp/Aw==" />
     </item>
     <item>
       <title>Abstract 0.12.0</title>
